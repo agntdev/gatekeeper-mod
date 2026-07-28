@@ -1,0 +1,8 @@
+[
+  {
+    "name": "ordinary private messages are not treated as group spam",
+    "steps": [
+      { "send": { "text": "hello" }, "expect": [] }
+    ]
+  }
+]

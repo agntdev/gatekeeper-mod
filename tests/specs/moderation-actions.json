@@ -1,0 +1,11 @@
+[
+  {
+    "name": "moderation actions protect group controls",
+    "steps": [
+      {
+        "send": { "callback": "moderation:actions" },
+        "expect": [{ "method": "answerCallbackQuery" }, { "method": "sendMessage", "payload": { "text": "Only group admins can use moderation controls here." } }]
+      }
+    ]
+  }
+]

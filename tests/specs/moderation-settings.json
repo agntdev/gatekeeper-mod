@@ -1,0 +1,11 @@
+[
+  {
+    "name": "settings are limited to group admins",
+    "steps": [
+      {
+        "send": { "callback": "settings:open" },
+        "expect": [{ "method": "answerCallbackQuery" }, { "method": "sendMessage", "payload": { "text": "Only group admins can use moderation controls here." } }]
+      }
+    ]
+  }
+]

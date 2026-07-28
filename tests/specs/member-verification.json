@@ -1,0 +1,11 @@
+[
+  {
+    "name": "verification button gives a clear unavailable state outside its group",
+    "steps": [
+      {
+        "send": { "callback": "verification:self" },
+        "expect": [{ "method": "answerCallbackQuery" }, { "method": "sendMessage", "payload": { "text": "Your verification isn’t available here. Ask a group admin for help." } }]
+      }
+    ]
+  }
+]
