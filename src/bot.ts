@@ -6,7 +6,20 @@ import type { StorageAdapter } from "grammy";
 // bot grows. Durable domain data must NOT live here — use the toolkit's
 // persistent storage (see AGENTS.md).
 export interface Session {
-  // example: step?: "awaiting_amount";
+  /** Ephemeral state for an in-progress moderation form. */
+  step?:
+    | "idle"
+    | "approve_target"
+    | "moderation_target"
+    | "moderation_reason"
+    | "trust_target"
+    | "welcome"
+    | "rules"
+    | "thresholds"
+    | "log_channel";
+  targetUserId?: number;
+  moderationAction?: "warned" | "muted" | "kicked" | "banned";
+  reason?: string;
 }
 
 export type Ctx = BotContext<Session>;
@@ -44,7 +57,7 @@ export interface BuildBotOptions {
  */
 export async function buildBot(token: string, opts: BuildBotOptions = {}) {
   const bot = createBot<Session>(token, {
-    initial: () => ({}),
+    initial: () => ({ step: "idle" }),
     storage: opts.storage,
     telemetryEnv: opts.telemetryEnv,
     telemetryReporterOptions: opts.telemetryReporterOptions,
