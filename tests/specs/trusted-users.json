@@ -1,0 +1,11 @@
+[
+  {
+    "name": "trusted users are limited to group admins",
+    "steps": [
+      {
+        "send": { "callback": "trusted:manage" },
+        "expect": [{ "method": "answerCallbackQuery" }, { "method": "sendMessage", "payload": { "text": "Only group admins can use moderation controls here." } }]
+      }
+    ]
+  }
+]

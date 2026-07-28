@@ -14,6 +14,8 @@
  */
 
 import type { StorageAdapter } from "grammy";
+import { defaultConfig, type Config, type Member } from "../../moderation-store.js";
+import { now } from "../../time.js";
 
 // Minimal shapes so this file type-checks without pulling @cloudflare/workers-types
 // into the Node build. The real bindings are provided by the Workers runtime.
@@ -49,6 +51,12 @@ interface Reminder {
   at: number; // epoch ms
   chatId: number | string;
   text: string;
+}
+
+interface VerificationTimer {
+  userId: number;
+  expiresAt: number;
+  chatId: number;
 }
 
 /**
@@ -154,26 +162,96 @@ export class ChatDO {
       return new Response(null, { status: 204 });
     }
 
+    if (url.pathname === "/moderation/config") {
+      if (request.method === "GET") {
+        const config = await this.state.storage.get<Config>("moderation:config");
+        return Response.json(config ?? defaultConfig());
+      }
+      if (request.method === "PUT") {
+        await this.state.storage.put("moderation:config", await request.json());
+        return new Response(null, { status: 204 });
+      }
+    }
+
+    const memberMatch = /^\/moderation\/member\/(\d+)$/.exec(url.pathname);
+    if (memberMatch) {
+      const key = `moderation:member:${memberMatch[1]}`;
+      if (request.method === "GET") {
+        const member = await this.state.storage.get<Member>(key);
+        return member === undefined ? new Response(null, { status: 204 }) : Response.json(member);
+      }
+      if (request.method === "PUT") {
+        await this.state.storage.put(key, await request.json());
+        return new Response(null, { status: 204 });
+      }
+    }
+
+    if (url.pathname === "/moderation/verification" && request.method === "POST") {
+      const timer = (await request.json()) as VerificationTimer;
+      const list = (await this.state.storage.get<VerificationTimer[]>("moderation:verifications")) ?? [];
+      const next = [...list.filter((item) => item.userId !== timer.userId), timer];
+      await this.state.storage.put("moderation:verifications", next);
+      await this.rearm((await this.state.storage.get<Reminder[]>("reminders")) ?? [], next);
+      return new Response(null, { status: 204 });
+    }
+
+    const verificationMatch = /^\/moderation\/verification\/(\d+)$/.exec(url.pathname);
+    if (verificationMatch && request.method === "DELETE") {
+      const list = (await this.state.storage.get<VerificationTimer[]>("moderation:verifications")) ?? [];
+      const next = list.filter((item) => item.userId !== Number(verificationMatch[1]));
+      await this.state.storage.put("moderation:verifications", next);
+      await this.rearm((await this.state.storage.get<Reminder[]>("reminders")) ?? [], next);
+      return new Response(null, { status: 204 });
+    }
+
     return new Response("not found", { status: 404 });
   }
 
   // Fires at the earliest reminder's wall-clock time. Sends every due reminder,
   // drops them, and re-arms for whatever remains.
   async alarm(): Promise<void> {
-    const now = Date.now();
+    const nowMs = now().getTime();
     const list = (await this.state.storage.get<Reminder[]>("reminders")) ?? [];
-    const due = list.filter((r) => r.at <= now);
-    const rest = list.filter((r) => r.at > now);
+    const due = list.filter((r) => r.at <= nowMs);
+    const rest = list.filter((r) => r.at > nowMs);
     for (const r of due) {
       await tg(this.env.BOT_TOKEN, "sendMessage", { chat_id: r.chatId, text: r.text });
     }
     await this.state.storage.put("reminders", rest);
-    await this.rearm(rest);
+    const timers = (await this.state.storage.get<VerificationTimer[]>("moderation:verifications")) ?? [];
+    const expired = timers.filter((timer) => timer.expiresAt <= nowMs);
+    const remainingTimers = timers.filter((timer) => timer.expiresAt > nowMs);
+    for (const timer of expired) {
+      const memberKey = `moderation:member:${timer.userId}`;
+      const member = await this.state.storage.get<Member>(memberKey);
+      if (!member || member.verified) continue;
+      try {
+        await tg(this.env.BOT_TOKEN, "banChatMember", { chat_id: timer.chatId, user_id: timer.userId });
+      } catch {
+        continue;
+      }
+      const config = (await this.state.storage.get<Config>("moderation:config")) ?? defaultConfig();
+      const timeoutLog: Config["action_logs"][number] = {
+        timestamp: nowMs, actor: "system", target: timer.userId, action_type: "verification_timeout",
+        reason: "Membership was not verified within five minutes.", source: "verification",
+      };
+      config.action_logs = [...config.action_logs, timeoutLog].slice(-200);
+      await this.state.storage.put("moderation:config", config);
+      if (config.moderator_channel_id) {
+        try {
+          await tg(this.env.BOT_TOKEN, "sendMessage", { chat_id: config.moderator_channel_id, text: "Verification timeout: an unverified member was removed after five minutes." });
+        } catch { /* A channel can remove the bot; the action itself still completes. */ }
+      }
+    }
+    await this.state.storage.put("moderation:verifications", remainingTimers);
+    await this.rearm(rest, remainingTimers);
   }
 
-  private async rearm(list: Reminder[]): Promise<void> {
-    if (list.length === 0) return;
-    const next = Math.min(...list.map((r) => r.at));
+  private async rearm(list: Reminder[], timers?: VerificationTimer[]): Promise<void> {
+    const moderationTimers = timers ?? (await this.state.storage.get<VerificationTimer[]>("moderation:verifications")) ?? [];
+    const due = [...list.map((r) => r.at), ...moderationTimers.map((timer) => timer.expiresAt)];
+    if (due.length === 0) return;
+    const next = Math.min(...due);
     const current = await this.state.storage.getAlarm();
     if (current === null || next < current) {
       await this.state.storage.setAlarm(next);

@@ -7,7 +7,7 @@
           {
             "method": "sendMessage",
             "payload": {
-              "text": "Approve a pending member verification"
+              "text": "Only group admins can use moderation controls here."
             }
           }
         ],
