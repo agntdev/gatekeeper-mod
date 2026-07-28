@@ -30,6 +30,15 @@ composer.on("message:new_chat_members", async (ctx) => {
   }
 });
 
+// A member who leaves has no verification to complete. Removing the timer also
+// prevents a later timeout from trying to remove someone who is already gone.
+composer.on("chat_member", async (ctx) => {
+  const update = ctx.chatMember;
+  const wasPresent = update.old_chat_member.status !== "left" && update.old_chat_member.status !== "kicked";
+  const isGone = update.new_chat_member.status === "left" || update.new_chat_member.status === "kicked";
+  if (wasPresent && isGone) await cancelVerification(ctx, update.new_chat_member.user.id);
+});
+
 composer.callbackQuery("verification:self", async (ctx) => {
   await ctx.answerCallbackQuery();
   const userId = ctx.from?.id;

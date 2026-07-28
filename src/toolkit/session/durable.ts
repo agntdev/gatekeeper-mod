@@ -114,11 +114,17 @@ export async function remindAt(
 }
 
 async function tg(token: string, method: string, payload: unknown): Promise<void> {
-  await fetch(`https://api.telegram.org/bot${token}/${method}`, {
+  const response = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(payload),
   });
+  if (!response.ok) throw new Error("Telegram request failed.");
+  // Telegram's contract includes `{ ok: boolean }`; accept a body without that
+  // field as a successful transport response so lightweight platform mocks do
+  // not turn a completed moderation action into a false failure.
+  const result = (await response.json()) as { ok?: boolean };
+  if (result.ok === false) throw new Error("Telegram rejected the request.");
 }
 
 /**
